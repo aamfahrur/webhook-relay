@@ -1,0 +1,208 @@
+openapi: 3.1.0
+info:
+  title: Webhook Relay
+  version: 0.3.0
+  description: Receives webhooks, stores them durably, then forwards them.
+servers:
+  - url: http://localhost:8080
+security:
+  - adminToken: []
+paths:
+  /healthz:
+    get:
+      operationId: health
+      summary: Check that the service and its database are reachable
+      security: []
+      responses:
+        "200": { description: Healthy }
+        "503": { $ref: "#/components/responses/Error" }
+  /in/{endpointId}:
+    post:
+      operationId: ingest
+      summary: Receive a webhook
+      description: >
+        Give this URL to the webhook sender. The endpoint ID is unguessable and
+        acts as the credential. A 202 means the event is committed to the
+        database, not that it has been delivered.
+      security: []
+      parameters:
+        - { name: endpointId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        description: Any content type, up to 1 MiB. Forwarded byte for byte.
+        content:
+          "*/*": {}
+      responses:
+        "202":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string, examples: [evt_ABC] }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /v1/endpoints:
+    post:
+      operationId: createEndpoint
+      summary: Register a destination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, target_url]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                target_url: { type: string, format: uri, description: Absolute http or https URL }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Endpoint" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    get:
+      operationId: listEndpoints
+      summary: List destinations, newest first
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Endpoint" }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/endpoints/{endpointId}/replay-failed:
+    post:
+      operationId: replayFailed
+      summary: Replay every failed event of one endpoint
+      description: For use after an outage that outlasted the automatic retries.
+      parameters:
+        - { name: endpointId, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [replayed]
+                properties:
+                  replayed: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/stats:
+    get:
+      operationId: getStats
+      summary: Count undelivered events by status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending, delivering, failed]
+                properties:
+                  pending: { type: integer }
+                  delivering: { type: integer }
+                  failed: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/events:
+    get:
+      operationId: listEvents
+      summary: List recent events, newest first
+      description: The dead-letter queue is `?status=failed`.
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Event" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/events/{eventId}:
+    get:
+      operationId: getEvent
+      summary: Get one event and its delivery result
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/events/{eventId}/replay:
+    post:
+      operationId: replayEvent
+      summary: Deliver an event again now, with a fresh retry budget
+      description: >
+        Works on failed, delivered and waiting events. The event ID stays the
+        same, so a receiver that deduplicates may ignore a second copy.
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    adminToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: Request failed
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+  schemas:
+    Status:
+      type: string
+      enum: [pending, delivering, delivered, failed]
+      description: >
+        pending covers both new events and those waiting for a retry. failed
+        means every attempt was used up.
+    Endpoint:
+      type: object
+      required: [id, name, target_url, ingest_path, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        target_url: { type: string }
+        ingest_path: { type: string, examples: [/in/ep_ABC] }
+        created_at: { type: string, format: date-time }
+    Event:
+      type: object
+      required: [id, endpoint_id, status, attempts, received_at]
+      properties:
+        id: { type: string }
+        endpoint_id: { type: string }
+        status: { $ref: "#/components/schemas/Status" }
+        attempts: { type: integer }
+        last_status: { type: integer, description: HTTP status returned by the target }
+        last_error: { type: string }
+        received_at: { type: string, format: date-time }
+        next_attempt_at: { type: string, format: date-time, description: Present while pending }
+        finished_at: { type: string, format: date-time }

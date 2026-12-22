@@ -1,0 +1,40 @@
+name: webhook-relay
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: relay # local development only
+      POSTGRES_DB: relay
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      # -h: the image's init phase listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "relay"]
+      interval: 2s
+      retries: 15
+
+  relay:
+    build: .
+    environment:
+      DATABASE_URL: postgres://relay:relay@db:5432/relay
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-token}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-12}
+      RETRY_BASE_DELAY: ${RETRY_BASE_DELAY:-5s}
+    ports: ["127.0.0.1:8080:8080"]
+    stop_grace_period: 20s
+    depends_on:
+      db: { condition: service_healthy }
+
+  prometheus: # start with: docker compose --profile monitoring up -d
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9091:9090"]
+
+  receiver: # demo target, reachable from the relay as http://receiver:9000
+    build: .
+    entrypoint: ["/receiver"]
+
+volumes:
+  db:

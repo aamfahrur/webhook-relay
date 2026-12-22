@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webhook Relay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Webhook Relay</h1>
+  <button id="sign-out" type="button" hidden>Sign out</button>
+</header>
+<p id="message" role="status" hidden></p>
+
+<main id="login" hidden>
+  <form id="login-form">
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="current-password" required>
+    <button class="primary">Open dashboard</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <dl class="tiles">
+    <div><dt><i class="dot pending"></i>Waiting</dt><dd id="n-pending">–</dd></div>
+    <div><dt><i class="dot delivering"></i>Delivering</dt><dd id="n-delivering">–</dd></div>
+    <div><dt><i class="dot failed"></i>Failed</dt><dd id="n-failed">–</dd></div>
+  </dl>
+
+  <section>
+    <div class="bar">
+      <h2>Recent events</h2>
+      <label>Status
+        <select id="filter">
+          <option value="">All</option>
+          <option value="pending">Waiting</option>
+          <option value="delivering">Delivering</option>
+          <option value="delivered">Delivered</option>
+          <option value="failed">Failed</option>
+        </select>
+      </label>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Status</th><th>Event</th><th>Endpoint</th><th class="num">Attempts</th><th>Last result</th><th>Received</th><th>Next attempt</th><th><span class="sr">Actions</span></th></tr></thead>
+        <tbody id="events"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Endpoints</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Name</th><th>Forwards to</th><th>Webhook URL</th><th><span class="sr">Actions</span></th></tr></thead>
+        <tbody id="endpoints"></tbody>
+      </table>
+    </div>
+    <form id="endpoint-form" class="bar">
+      <label>Name <input name="name" maxlength="100" required></label>
+      <label class="grow">Target URL <input name="target_url" type="url" placeholder="https://example.com/hook" required></label>
+      <button class="primary">Add endpoint</button>
+    </form>
+  </section>
+</main>
+</body>
+</html>
